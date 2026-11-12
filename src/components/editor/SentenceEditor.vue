@@ -167,6 +167,7 @@ async function save(): Promise<void> {
           v-model="targetText"
           :label="$t('sentence.targetText')"
           placeholder="Enter sentence in the language you're learning"
+          :rows="2"
         />
         <BaseButton
           variant="secondary"
@@ -185,6 +186,7 @@ async function save(): Promise<void> {
           v-model="nativeText"
           :label="$t('sentence.nativeText')"
           placeholder="Enter translation in your native language"
+          :rows="2"
         />
         <BaseButton
           variant="secondary"

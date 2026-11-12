@@ -5,6 +5,7 @@ import router from './router';
 import { i18n, initI18n } from './i18n';
 import { storage } from './services/storage';
 import { useCloudStore } from './stores/cloud';
+import { useSettingsStore } from './stores/settings';
 import './styles/main.css';
 
 // When a new service worker takes control, reload once so the app runs the
@@ -28,6 +29,13 @@ async function bootstrap(): Promise<void> {
   app.use(i18n);
 
   await initI18n();
+
+  // Load persisted settings (target/interface language) before the app mounts.
+  // Without this, the settings store keeps its `en-US` defaults when the user
+  // lands directly on the library (e.g. after a reload), so new playlists
+  // defaulted their native language to English instead of the saved one.
+  const settingsStore = useSettingsStore(pinia);
+  await settingsStore.loadSettings();
 
   // Initialize the cloud store at startup so that:
   //  - the auto-sync change listeners are registered immediately, and

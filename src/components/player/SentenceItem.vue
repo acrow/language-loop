@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import type { Sentence } from '@/types/models';
 import AppIcon from '@/components/ui/AppIcon.vue';
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     sentence: Sentence;
     index: number;
@@ -14,6 +15,20 @@ withDefaults(
     showOriginalText: true
   }
 );
+
+// Long sentences make the list rows very tall. Cap the displayed text at 100
+// words and append an ellipsis so the row height stays reasonable.
+const MAX_WORDS = 100;
+
+function truncate(text: string): string {
+  if (!text) return text;
+  const words = text.trim().split(/\s+/);
+  if (words.length <= MAX_WORDS) return text;
+  return `${words.slice(0, MAX_WORDS).join(' ')}…`;
+}
+
+const displayTargetText = computed(() => truncate(props.sentence.targetText));
+const displayNativeText = computed(() => truncate(props.sentence.nativeText));
 
 const emit = defineEmits<{
   (e: 'play', index: number): void;
@@ -39,11 +54,16 @@ const emit = defineEmits<{
           v-if="showOriginalText"
           class="font-medium"
           :class="{ 'line-through': sentence.disabled }"
+          :title="sentence.targetText"
         >
-          {{ sentence.targetText }}
+          {{ displayTargetText }}
         </div>
-        <div class="text-sm text-base-content/60" :class="{ 'line-through': sentence.disabled }">
-          {{ sentence.nativeText }}
+        <div
+          class="text-sm text-base-content/60"
+          :class="{ 'line-through': sentence.disabled }"
+          :title="sentence.nativeText"
+        >
+          {{ displayNativeText }}
         </div>
         <div
           v-if="sentence.memo"
