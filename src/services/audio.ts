@@ -142,7 +142,10 @@ export class AudioEngine {
     this.isPaused = false;
     this.emit('playbackStateChange', { isPlaying: true, isPaused: false });
 
-    await this.requestWakeLock();
+    // Do NOT await the wake lock here. Awaiting yields to the event loop and
+    // drops the user activation that Chrome on Android requires to start
+    // speech synthesis, which results in silent playback. Fire and forget.
+    void this.requestWakeLock();
     await this.playCurrentSentence();
   }
 
@@ -251,7 +254,13 @@ export class AudioEngine {
       return;
     }
 
-    this.synth.cancel();
+    // Only cancel when something is actually queued/speaking. Calling
+    // `cancel()` immediately before `speak()` can make Chrome on Android drop
+    // the new utterance; during auto-advance the previous one has already
+    // ended, so there is nothing to cancel.
+    if (this.synth.speaking || this.synth.pending) {
+      this.synth.cancel();
+    }
     this.audioElement.pause();
 
     this.isJump = isJump;
@@ -327,6 +336,10 @@ export class AudioEngine {
         return;
       }
 
+      // Voices load asynchronously on some platforms (notably Android). Refresh
+      // the list synchronously in case `voiceschanged` has not fired yet.
+      if (this.voices.length === 0) this.loadVoices();
+
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = lang;
       utterance.rate = rate !== undefined && rate !== null ? rate : this.speechRate;
@@ -335,20 +348,38 @@ export class AudioEngine {
       const voice = this.getVoiceForLanguage(lang, preferredVoice);
       if (voice) utterance.voice = voice;
 
-      utterance.onend = () => resolve();
-      utterance.onerror = (error) => {
-        if (error.error === 'interrupted' || error.error === 'canceled') {
-          resolve();
-          return;
-        }
-        console.error('TTS error:', error);
+      let settled = false;
+      let safety: ReturnType<typeof setTimeout> | undefined;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (safety) clearTimeout(safety);
         resolve();
       };
 
-      this.synth.cancel();
-      if (this.synth.paused) this.synth.resume();
+      utterance.onend = finish;
+      utterance.onerror = (error) => {
+        // `interrupted`/`canceled` are normal when playback is controlled.
+        if (error.error !== 'interrupted' && error.error !== 'canceled') {
+          console.error('TTS error:', error);
+        }
+        finish();
+      };
 
-      setTimeout(() => this.synth.speak(utterance), 10);
+      // Safety net: if the engine never fires `end`/`error` (which happens when
+      // speech is silently blocked), resolve so playback does not hang forever.
+      safety = setTimeout(finish, Math.max(5000, text.length * 200));
+
+      // Chrome on Android only allows speech started from a user gesture.
+      // Deferring `speak()` (e.g. via setTimeout) or awaiting before it loses
+      // that activation and produces silence, so call it synchronously.
+      if (this.synth.paused) this.synth.resume();
+      try {
+        this.synth.speak(utterance);
+      } catch (error) {
+        console.error('TTS speak failed:', error);
+        finish();
+      }
     });
   }
 
